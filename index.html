@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dépôt des engagés</title>
+<meta name="claude:search" content="Page où l’on glisse un fichier txt d’engagés d’athlétisme pour voir le nombre d’athlètes et les effectifs par épreuve. Lecture dans le navigateur.">
+<style>
+:root{--bg:#f3f6f8;--fg:#14263a;--line:#1d5f8a;--zone:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c28;--fg:#e8eff5;--line:#6fb7e6;--zone:#182a3b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101c28;--fg:#e8eff5;--line:#6fb7e6;--zone:#182a3b;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:24px 16px}
+label{display:block;border:2px dashed var(--line);background:var(--zone);border-radius:12px;padding:48px 16px;text-align:center;cursor:pointer}
+label.on,label:focus-within{outline:3px solid var(--line)}
+input{position:absolute;opacity:0;width:1px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+textarea{width:100%;box-sizing:border-box}label.s{display:inline;border:0;padding:0;background:none}input.s{position:static;opacity:1;width:4em}button{font:inherit;padding:8px 14px}pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Dépôt des engagés</h1>
+<label id="z">Glissez votre fichier txt ici, ou cliquez pour le choisir<input type="file" id="f" accept=".txt"></label>
+<p id="m" role="status">Le fichier est lu dans votre navigateur et n’est pas envoyé.</p>
+<div id="r"></div>
+<h2>Horaires</h2>
+<p><button id="mod">Télécharger le modèle d’horaires à remplir</button></p>
+<label id="z2">Glissez les horaires ici (Excel ou CSV du modèle), ou cliquez pour choisir<input type="file" id="h" accept=".xls,.xlsx,.csv"></label>
+<p id="m2" role="status">Aucun fichier d’horaires.</p>
+<img id="img" alt="Aperçu des horaires" hidden style="max-width:100%">
+<h2>Générer le nouveau fichier</h2>
+<p>Résumé des horaires lus, à vérifier et corriger : catégorie;sexe;code (épreuve);heure de chaque groupe.</p>
+<textarea id="cfg" rows="13" placeholder="Glissez un fichier d’horaires : le résumé apparaît ici."></textarea>
+<div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici, une fois le fichier txt des engagés déposé dans la première zone.</p></div>
+<p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o">oui, ouvert</option><option value="n">non, par groupes</option></select></p>
+<p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
+<p><button id="go">Générer le fichier</button> <button id="dl" hidden>Télécharger le nouveau txt</button> <button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
+<pre id="log" role="status"></pre>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+async function lire(file){
+  if(!file)return;
+  src=file;$('dl').hidden=true;$('hor').hidden=true;
+  $('r').textContent='';
+  const lignes=new TextDecoder('windows-1252').decode(await file.arrayBuffer()).split(/\r?\n/).map(l=>l.split('\t'));
+  const i=n=>(lignes[1]||[]).indexOf(n);
+  // Colonnes repérées sur l’export fourni : 1 licence, 6 sexe, 15 code épreuve
+  const d=lignes.slice(3).filter(l=>l.length>16&&l[1]);
+  if(!d.length){$('m').textContent='Aucun engagé trouvé. Choisissez l’export txt des engagements (colonnes séparées par des tabulations).';return}
+  const n={};
+  for(const l of d)if(l[15]){const k=l[15]+' : '+l[16]+'|'+l[6];n[k]=(n[k]||0)+1}
+  $('m').textContent=file.name+' : '+new Set(d.map(l=>l[1])).size+' athlètes.';
+  const t=document.createElement('table');
+  const ligne=(v,tag)=>{const tr=t.insertRow();for(const x of v){const c=document.createElement(tag);c.textContent=x;tr.append(c)}};
+  ligne(['Code et épreuve','Sexe','Engagés'],'th');
+  Object.keys(n).sort().forEach(k=>ligne([...k.split('|'),n[k]],'td'));
+  $('r').append(t);
+  const E=new Map();
+  for(const l of d)if(l[15]){const c=l[4].slice(0,2),x=l[15]==='953'?'X':l[6].slice(-1);E.set([c,x,l[15]].join(),{categorie:c,sexe:x,code:l[15],nom:l[16]})}
+  epreuves=[...E.values()].sort((a,b)=>a.categorie.localeCompare(b.categorie)||a.code.localeCompare(b.code)||a.sexe.localeCompare(b.sexe));
+  $('cfg').value='';
+  $('cl').textContent='';
+  for(const[code,nom]of new Map(d.filter(l=>l[15]&&course(l)).map(l=>[l[15],l[16]]))){
+    const m=nom.match(/^\s*(\d[\d ]*)\s*m/i),dist=m?+m[1].replace(/ /g,''):0;
+    const p=document.createElement('p'),i=document.createElement('input');
+    i.type='number';i.min=1;i.className='s';i.dataset.code=code;const nb=d.filter(l=>l[15]===code).length,fond=/marche/i.test(nom)||dist>=1000;
+    i.value=fond?Math.ceil(nb/Math.ceil(nb/16)):8;
+    p.append(code+' : '+nom+' ('+nb+' engagés). '+(fond?'Nombre proposé par course, modifiable : ':'Nombre de couloirs ? '),i);$('cl').append(p);
+  }
+}
+$('f').onchange=e=>lire(e.target.files[0]);
+for(const ev of['dragover','dragleave','drop'])$('z').addEventListener(ev,e=>{e.preventDefault();$('z').classList.toggle('on',ev==='dragover');if(ev==='drop')lire(e.dataTransfer.files[0])});
+const NOMS={301:'50 m haies F',302:'50 m haies G',511:'Hauteur',512:'Perche',514:'Triple saut',653:'Poids F',654:'Poids G',953:'Marche'};
+let epreuves=[];
+async function horaires(file){
+  if(!file)return;
+  const dire=x=>$('m2').textContent=x;
+  $('cfg').value='';$('dl').hidden=true;$('hor').hidden=true;
+  try{
+    const wb=XLSX.read(await file.arrayBuffer(),{raw:true});
+    const L=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false}).slice(1).filter(l=>l[2]);
+    $('cfg').value=L.map(l=>[l[0],l[1],l[2]+' ('+(l[3]||'')+')',String(l[4]||'').split(/[,\/ ]+/).filter(Boolean).map(h=>h.replace(/[h:]/i,'').padStart(4,'0')).join(',')].join(';')).join('\n');
+    dire(L.length+' lignes d’horaires lues. Vérifiez le résumé.');
+  }catch(e){dire('Fichier illisible. Utilisez le modèle Excel.')}
+}
+$('mod').onclick=()=>{
+  if(!epreuves.length){$('m2').textContent='Déposez d’abord le fichier txt des engagés.';return}
+  const ws=XLSX.utils.aoa_to_sheet([['Catégorie','Sexe','Code','Épreuve','Heures (une par groupe : 13h30, 15h30)'],...epreuves.map(e=>[e.categorie,e.sexe,e.code,e.nom,''])]);
+  ws['!cols']=[10,6,6,32,36].map(wch=>({wch}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Horaires');XLSX.writeFile(wb,'modele_horaires.xlsx');
+};
+$('h').onchange=e=>horaires(e.target.files[0]);
+for(const ev of['dragover','dragleave','drop'])$('z2').addEventListener(ev,e=>{e.preventDefault();$('z2').classList.toggle('on',ev==='dragover');if(ev==='drop')horaires(e.dataTransfer.files[0])});
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>e.preventDefault());
+const course=f=>!/hauteur|perche|saut|longueur|poids|disque|javelot|marteau/i.test(f[16]);
+let alea=false;
+function generer(txt,cfg,perfs,lanes,ouvert){
+  const parts=txt.split(/(\r?\n)/),L=parts.filter((_,k)=>k%2==0).map(l=>l.split('\t'));
+  const rows=L.slice(3).filter(f=>f.length>66&&f[15]),log=[],C={},P={};
+  for(const l of cfg.trim().split('\n')){const[a,b,c,h]=l.trim().split(';');if(h)C[[a,b,c.split(' ')[0]]]=h.split(',')}
+  for(const l of perfs.split('\n')){const[a,c,b]=l.split(';');if(b)P[a.trim()+';'+c.trim()]=parseFloat(b.replace(',','.'))}
+  const G={};
+  for(const f of rows){const k=C[[f[4].slice(0,2),'X',f[15]]]?[f[4].slice(0,2),'X',f[15]]:[f[4].slice(0,2),f[6].slice(-1),f[15]];
+    if(C[k])(G[k]=G[k]||[]).push(f);else log.push('Non modifié (pas d’horaire) : '+f[2]+' '+f[3]+', épreuve '+f[15])}
+  const set=(f,h,g,o)=>{f[23]=h;f[24]='1';f[53]='7';f[55]=String(g);f[66]=String(o)};
+  for(const k in G){
+    const v=G[k],code=k.split(',')[2],run=course(v[0]),H=C[k],max=lanes[code]||8;
+    const n=run?Math.ceil(v.length/max):H.length;
+    const val=f=>run?(f[34]?+f[34]:1e12):(P[f[1]+';'+code]??(f[34]?+f[34]:-1));
+    const sans=v.filter(f=>run?!f[34]:val(f)<0).length;
+    if(sans)log.push(v[0][16]+' '+v[0][6]+' : '+sans+' sans performance'+(run?', placés après les athlètes avec un temps.':', niveau non garanti.'));
+    const hasard=new Map(),h=f=>hasard.get(f)??hasard.set(f,Math.random()).get(f);
+    v.sort((a,b)=>val(a)-val(b)||(alea?h(a)-h(b):a[2].localeCompare(b[2])||a[3].localeCompare(b[3])));
+    let d=0;
+    for(let g=0;g<n;g++){
+      const t=Math.floor(v.length/n)+(g<v.length%n?1:0),S=v.slice(d,d+=t);
+      
+      const ordre=[4,5,3,6,2,7,1,8,9,10].filter(x=>x<=max);
+      S.forEach((f,i)=>set(f,H[Math.min(g,H.length-1)],g+1,run&&max<=10?ordre[i]:i+1));
+    }
+  }
+  const A={};for(const f of rows)(A[f[1]]=A[f[1]]||[]).push(f);
+  for(const a of Object.values(A)){
+    const move=(f,pris,why)=>{
+      if(!pris.includes(f[23]))return;
+      const k=[f[4].slice(0,2),f[6].slice(-1),f[15]],H=C[k]||[],g=H.findIndex(h=>!pris.includes(h));
+      if(g<0){log.push('À décider : '+f[2]+' '+f[3]+', '+f[16]+' à '+f[23]+', aucun autre groupe.');return}
+      set(f,H[g],g+1,99);log.push(f[2]+' '+f[3]+' : '+f[16]+' au groupe '+(g+1)+' ('+why+').');
+    };
+    const vert=a.filter(f=>['511','512'].includes(f[15])).map(f=>f[23]);
+    for(const f of a.filter(f=>/triple|longueur/i.test(f[16])))move(f,vert,'saut à barre prioritaire');
+    const poids=f=>/poids/i.test(f[16]);
+    if(!ouvert)for(const f of a.filter(poids))move(f,a.filter(x=>!poids(x)&&!course(x)).map(x=>x[23]),'poids en dernière priorité');
+    const h={};for(const f of a)if(f[23]&&!(ouvert&&poids(f))){if(h[f[23]])log.push('À décider : '+f[2]+' '+f[3]+', à '+f[23].slice(0,2)+'h'+f[23].slice(2)+' : '+h[f[23]]+' et '+f[16]);h[f[23]]=f[16]}
+  }
+  for(const k in G)if(['511','512','514','653','654'].includes(k.split(',')[2])){const c={};[...G[k]].sort((a,b)=>a[55]-b[55]||a[66]-b[66]).forEach(f=>f[66]=String(c[f[55]]=(c[f[55]]||0)+1))}
+  return{texte:parts.map((x,k)=>k%2?x:L[k/2].join('\t')).join(''),log,n:rows.length,rows};
+}
+let src,sortie;
+$('go').onclick=async()=>{
+  if(!src){$('log').textContent='Glissez d’abord le fichier txt des engagés.';return}
+  const b=new Uint8Array(await src.arrayBuffer());let t='';for(const x of b)t+=String.fromCharCode(x);
+  if(!$('poids').value){$('log').textContent='Indiquez d’abord si le poids est en concours ouvert.';return}
+  const lanes={};for(const i of $('cl').querySelectorAll('input'))lanes[i.dataset.code]=+i.value||8;
+  alea=$('sans').value==='alea';
+  const r=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
+  inscrits=r.rows.filter(f=>f[23]);$('hor').hidden=false;
+  sortie=Uint8Array.from(r.texte,c=>c.charCodeAt(0)&255);
+  $('log').textContent=r.n+' inscriptions traitées.\n'+r.log.join('\n');$('dl').hidden=false;
+};
+const d={save:({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click()}};
+let inscrits=[];
+$('hor').onclick=async()=>{
+    const tri=cles=>[...inscrits].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
+  const wb=XLSX.utils.book_new();
+  for(const[nom,cles]of[['Par club',[8,23,2,3]],['Par athlète',[2,3,1,23]]]){
+    const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri(cles).map(f=>[f[8],f[2],f[3],f[1],f[23].slice(0,2)+'h'+f[23].slice(2),f[16],+f[55],+f[66]])]);
+    ws['!cols']=[34,18,14,10,7,30,14,15].map(wch=>({wch}));
+    XLSX.utils.book_append_sheet(wb,ws,nom);
+  }
+  try{await d.save({filename:'horaires_par_club_et_athlete.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])})}catch(e){$('log').textContent='Téléchargement annulé ou refusé.'}
+};
+$('dl').onclick=async()=>{
+    try{await d.save({filename:src.name,data:new Blob([sortie])})}catch(e){$('log').textContent='Téléchargement annulé ou refusé.'}
+};
+</script>
+</body>
+</html>
