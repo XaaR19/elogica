@@ -25,7 +25,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 </head>
 <body>
 <main>
-<h1>Génération d’une compétition U14-U16</h1>
+<h1>Création d’une compétition U14-U16</h1>
 <h2>Liste des engagements</h2>
 <label id="z">Glissez votre fichier txt ici, ou cliquez pour le choisir<input type="file" id="f" accept=".txt"></label>
 <p id="m" role="status">Le fichier est lu dans votre navigateur et n’est pas envoyé.</p>
@@ -47,8 +47,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <pre id="log" role="status"></pre>
 <div id="dec"></div>
 <p><button id="pe" hidden>Générer un fichier par épreuve</button> <span id="pes" hidden><select id="sel" aria-label="Épreuve"></select> <button id="dle">Télécharger ce txt</button></span></p>
-<p id="ch" hidden>Fichier utilisé : <label><input type="radio" name="fx" checked style="width:auto"> nouveau fichier</label> <label><input type="radio" name="fx" id="fi" style="width:auto"> fichier initial</label></p>
-<p><button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
+<p><button id="hor" hidden>Horaires par club et par athlète (Excel)</button> <select id="ch" hidden style="width:auto" aria-label="Fichier utilisé"><option value="nouveau">Nouveau fichier txt</option><option value="ancien">Ancien fichier txt</option></select></p>
 <p id="mh" role="status"></p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -222,11 +221,9 @@ function cartes(){
       if(n)ligne.append(' · ');
       ligne.append(utf(court(f[16]))+' (');
       const H=res.C[[f[4].slice(0,2),f[6].slice(-1),f[15]]]||res.C[[f[4].slice(0,2),'X',f[15]]]||[];
-      if(course(f)||H.length<2){ligne.append(hm(h)+')');return}
-      const s=el('select',null,ligne);s.style.width='auto';
-      for(const x of H)el('option',hm(x),s).value=x;
-      s.value=h;ligne.append(')');
-      s.onchange=()=>{res.fixer(f,s.value);res.ranger();publier()};
+      const hs=course(f)?[h]:[...new Set([...H,h])].sort();
+      hs.forEach((x,m)=>{if(m)ligne.append(' / ');if(x===h)el('b',hm(x),ligne);else ligne.append(hm(x))});
+      ligne.append(')');
     });
   }
 }
@@ -254,8 +251,8 @@ $('dle').onclick=()=>{
 const d={save:({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove()}};
 let inscrits=[],initiaux=[];
 $('hor').onclick=async()=>{
-    const source=$('fi').checked?initiaux:inscrits;$('mh').textContent='';
-  if(!source.length){$('mh').textContent='Le fichier initial ne contient aucun horaire.';return}
+    const source=$('ch').value==='ancien'?initiaux:inscrits;$('mh').textContent='';
+  if(!source.length){$('mh').textContent='L’ancien fichier txt ne contient aucun horaire.';return}
   const tri=cles=>[...source].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
   const wb=XLSX.utils.book_new();
   for(const[nom,cles]of[['Par club',[8,23,2,3]],['Par athlète',[2,3,1,23]]]){
