@@ -32,6 +32,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <p><button id="mod">Télécharger le modèle d’horaires à remplir</button></p>
 <label id="z2">Glissez les horaires ici (Excel ou CSV du modèle), ou cliquez pour choisir<input type="file" id="h" accept=".xls,.xlsx,.csv"></label>
 <p id="m2" role="status">Aucun fichier d’horaires.</p>
+<p id="ver" role="status"></p>
 <img id="img" alt="Aperçu des horaires" hidden style="max-width:100%">
 <div id="th" class="tw"></div>
 <textarea id="cfg" hidden></textarea>
@@ -67,16 +68,29 @@ async function lire(file){
   $('m').textContent=file.name+' : '+new Set(d.map(cle)).size+' athlètes.';
   const t=document.createElement('table');
   const ligne=(v,tag)=>{const tr=t.insertRow();for(const x of v){const c=document.createElement(tag);c.textContent=x;tr.append(c)}};
-  ligne(['Code et épreuve','Sexe','Engagés','Sans perf.'],'th');
-  Object.keys(n).sort().forEach(k=>ligne([...k.split('|'),n[k],sp[k]],'td'));
-  const nl=new Map(d.filter(l=>!/^\d+$/.test(l[1].trim())).map(l=>[cle(l),l]));
-  ligne(['Athlètes non licenciés : '+nl.size,'','',''],'th');
-  for(const[k,l]of nl)ligne([l[2]+' '+l[3]+(l[8]?' ('+l[8]+')':''),l[6],d.filter(x=>cle(x)===k).length,''],'td');
+  const ath=new Map();
+  for(const l of d){const k=cle(l);if(!ath.has(k))ath.set(k,{l,ep:new Set()});if(l[15])ath.get(k).ep.add(l[15])}
+  const A=[...ath.values()].sort((a,b)=>a.l[2].localeCompare(b.l[2],'fr')||a.l[3].localeCompare(b.l[3],'fr'));
+  const cat=l=>l[4].slice(0,2),sx=l=>l[6].slice(-1);
+  const C=[...new Set(A.map(a=>cat(a.l)))].sort(),S=[...new Set(A.map(a=>sx(a.l)))].sort();
+  const ts=el('table',null,$('r'));
+  const rang=(v,tag)=>{const tr=ts.insertRow();for(const x of v)el(tag,x,tr)};
+  const nb=(c,s)=>A.filter(a=>(!c||cat(a.l)===c)&&(!s||sx(a.l)===s)).length;
+  rang(['Catégorie',...S,'Total'],'th');
+  for(const c of C)rang([c,...S.map(s=>nb(c,s)),nb(c)],'td');
+  rang(['Total',...S.map(s=>nb(null,s)),nb()],'th');
+  const E2=new Map();
+  for(const l of d)if(l[15]){const v=[l[15]+' : '+court(l[16]),cat(l),sx(l)],k=v.join('|');if(!E2.has(k))E2.set(k,[...v,0]);E2.get(k)[3]++}
+  ligne(['Code et épreuve','Catégorie','Sexe','Engagés'],'th');
+  [...E2.keys()].sort().forEach(k=>ligne(E2.get(k),'td'));
   $('r').append(t);
+  const bloc=(titre,liste,txt)=>{if(!liste.length)return;el('strong',titre+' : '+liste.length,el('p',null,$('r')));el('p',liste.map(txt).join(' · '),$('r'))};
+  const nom=a=>a.l[2]+' '+a.l[3]+(a.l[8]?' ('+a.l[8]+')':'');
+  bloc('Athlètes non licenciés',A.filter(a=>!/^\d+$/.test(a.l[1].trim())),nom);
+  bloc('Athlètes avec moins de 3 épreuves',A.filter(a=>a.ep.size<3),a=>nom(a)+' '+a.ep.size);
   const E=new Map();
   for(const l of d)if(l[15]){const c=l[4].slice(0,2),x=l[15]==='953'?'X':l[6].slice(-1);E.set([c,x,l[15]].join(),{categorie:c,sexe:x,code:l[15],nom:l[16]})}
   epreuves=[...E.values()].sort((a,b)=>a.categorie.localeCompare(b.categorie)||a.code.localeCompare(b.code)||a.sexe.localeCompare(b.sexe));
-  $('cfg').value='';
   $('cl').textContent='';
   for(const[code,nom]of new Map(d.filter(l=>l[15]&&course(l)).map(l=>[l[15],l[16]]))){
     const m=nom.match(/^\s*(\d[\d ]*)\s*m/i),dist=m?+m[1].replace(/ /g,''):0;
@@ -85,6 +99,7 @@ async function lire(file){
     i.value=fond?Math.ceil(nb/Math.ceil(nb/16)):8;
     el('strong',court(nom),p);p.append(' ('+nb+' engagés). '+(fond?'Nombre proposé par course, modifiable : ':'Nombre de couloirs ? '),i);$('cl').append(p);
   }
+  verif();
 }
 $('f').onchange=e=>lire(e.target.files[0]);
 for(const ev of['dragover','dragleave','drop'])$('z').addEventListener(ev,e=>{e.preventDefault();$('z').classList.toggle('on',ev==='dragover');if(ev==='drop')lire(e.dataTransfer.files[0])});
@@ -101,15 +116,22 @@ function tableau(){
       for(const x of[court(l[2].replace(/^\S+ \((.*)\)$/,'$1')),l[0],l[1]])el('td',x,tr);
     });
 }
+function verif(){
+  const p=$('ver');p.textContent='';
+  if(!epreuves.length||!$('cfg').value)return;
+  const H=new Set($('cfg').value.split('\n').map(l=>l.split(';')).filter(l=>l[3]).map(l=>[l[0],l[1],l[2].split(' ')[0]].join()));
+  const manque=epreuves.filter(e=>!H.has([e.categorie,e.sexe,e.code].join())&&!H.has([e.categorie,'X',e.code].join()));
+  p.textContent=manque.length?'⚠️ Épreuves sans horaire : '+manque.map(e=>court(e.nom)+' '+e.categorie+' '+e.sexe).join(', '):'✅ Toutes les épreuves ont un horaire.';
+}
 async function horaires(file){
   if(!file)return;
   const dire=x=>$('m2').textContent=x;
-  $('cfg').value='';$('th').textContent='';raz();
+  $('cfg').value='';$('th').textContent='';$('ver').textContent='';raz();
   try{
     const wb=XLSX.read(await file.arrayBuffer(),{raw:true});
     const L=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false}).slice(1).filter(l=>l[2]);
     $('cfg').value=L.map(l=>[l[0],l[1],l[2]+' ('+(l[3]||'')+')',String(l[4]||'').split(/[,\/ ]+/).filter(Boolean).map(h=>h.replace(/[h:]/i,'').padStart(4,'0')).join(',')].join(';')).join('\n');
-    tableau();dire(L.length+' lignes d’horaires lues. Pour changer une heure, modifiez le fichier Excel et déposez-le à nouveau.');
+    tableau();verif();dire(L.length+' lignes d’horaires lues. Pour changer une heure, modifiez le fichier Excel et déposez-le à nouveau.');
   }catch(e){dire('Fichier illisible. Utilisez le modèle Excel.')}
 }
 const courses=()=>{$('cl').hidden=$('nc').checked};
@@ -186,34 +208,22 @@ function publier(){
 function cartes(){
   const z=$('dec');z.textContent='';if(!res.dec.size)return;
   el('h2','À décider ('+res.dec.size+')',z);
-  el('p','Attention : vos choix sont enregistrés uniquement dans le nouveau fichier txt généré avec le bouton ci-dessous. Le fichier d’origine n’est pas modifié.',z);
-  const champs=[];
-  for(const[k,pourquoi]of res.dec){
+  for(const k of res.dec.keys()){
     const a=res.A[k],c=el('div',null,z);c.className='carte';
-    el('strong',utf(a[0][2]+' '+a[0][3]),c);
-    for(const w of pourquoi)el('div',utf(w),c);
-    const miens=[];
-    for(const f of a){
-      const h=f[23]||res.prevu.get(f);if(!h)continue;
-      const p=el('p',null,c);el('strong',utf(court(f[16])),p);
-      if(course(f)){p.append(' : course à '+hm(h));continue}
+    el('strong',utf(a[0][2]+' '+a[0][3]+(a[0][8]?' ('+a[0][8]+')':'')),c);
+    const ligne=el('p',null,c);
+    a.filter(f=>f[23]||res.prevu.get(f)).forEach((f,n)=>{
+      const h=f[23]||res.prevu.get(f);
+      if(n)ligne.append(' · ');
+      ligne.append(utf(court(f[16]))+' ');
       const H=res.C[[f[4].slice(0,2),f[6].slice(-1),f[15]]]||res.C[[f[4].slice(0,2),'X',f[15]]]||[];
-      p.append(' : ');const i=el('input',null,p);i.type='time';i.value=h.slice(0,2)+':'+h.slice(2);
-      p.append(' (groupes : '+H.map(hm).join(', ')+')');miens.push([f,i]);
-    }
-    const b=el('button','Valider',c);
-    b.onclick=()=>{b.textContent='Validé';miens.forEach(x=>x[2]=true)};
-    miens.forEach(x=>{x[1].oninput=()=>{b.textContent='Valider';x[2]=false};champs.push(x)});
+      if(course(f)||H.length<2){ligne.append(hm(h));return}
+      const s=el('select',null,ligne);s.style.width='auto';
+      for(const x of H)el('option',hm(x),s).value=x;
+      s.value=h;
+      s.onchange=()=>{res.fixer(f,s.value);res.ranger();publier()};
+    });
   }
-  const go=el('button','Revalider les choix et générer un nouveau fichier',z);go.id='reval';
-  const msg=el('p','',z);msg.setAttribute('role','status');
-  go.onclick=()=>{
-    let n=0;
-    for(const[f,i,ok]of champs){const h=i.value.replace(':','');if(ok&&h&&h!==f[23]){res.fixer(f,h);n++}}
-    res.ranger();publier();
-    msg.textContent=n+' changement(s) validé(s) enregistré(s) dans le nouveau fichier. Téléchargez-le.';
-    d.save({filename:src.name,data:new Blob([sortie])});
-  };
 }
 $('go').onclick=async()=>{
   if(!src){$('log').textContent='Glissez d’abord le fichier txt des engagés.';return}
@@ -223,7 +233,7 @@ $('go').onclick=async()=>{
   alea=$('sans').value==='alea';sansCourses=$('nc').checked;
   res=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
   publier();
-  $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.',...res.log.map(utf)].join('\n');
+  $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.'].join('\n');
   cartes();
 };
 $('pe').onclick=()=>{
