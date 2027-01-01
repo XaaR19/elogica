@@ -92,14 +92,13 @@ let epreuves=[];
 const norme=v=>String(v||'').split(/[,\/ ]+/).filter(Boolean).map(h=>h.replace(/[h:]/i,'').padStart(4,'0')).join(',');
 function tableau(){
   const t=el('table',null,$('th')),tete=t.insertRow();
-  for(const x of['Catégorie','Sexe','Épreuve','Heures'])el('th',x,tete);
-  const lignes=$('cfg').value.split('\n').filter(Boolean).map(l=>l.split(';'));
-  lignes.forEach(l=>{const tr=t.insertRow();
-    for(const x of[l[0],l[1]])el('td',x,tr);
-    el('strong',court(l[2].replace(/^\S+ \((.*)\)$/,'$1')),el('td',null,tr));
-    const i=el('input',null,el('td',null,tr));i.value=l[3]?l[3].split(',').map(hm).join(', '):'';i.setAttribute('aria-label','Heures');
-    i.onchange=()=>{l[3]=norme(i.value);$('cfg').value=lignes.map(x=>x.join(';')).join('\n');raz()};
-  });
+  for(const x of['Heure','Épreuve','Catégorie','Sexe'])el('th',x,tete);
+  $('cfg').value.split('\n').filter(Boolean).map(l=>l.split(';'))
+    .sort((a,b)=>(a[3].split(',')[0]||'9999').localeCompare(b[3].split(',')[0]||'9999'))
+    .forEach(l=>{const tr=t.insertRow();
+      el('strong',l[3]?l[3].split(',').map(hm).join(', '):'—',el('td',null,tr));
+      for(const x of[court(l[2].replace(/^\S+ \((.*)\)$/,'$1')),l[0],l[1]])el('td',x,tr);
+    });
 }
 async function horaires(file){
   if(!file)return;
@@ -109,9 +108,11 @@ async function horaires(file){
     const wb=XLSX.read(await file.arrayBuffer(),{raw:true});
     const L=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false}).slice(1).filter(l=>l[2]);
     $('cfg').value=L.map(l=>[l[0],l[1],l[2]+' ('+(l[3]||'')+')',String(l[4]||'').split(/[,\/ ]+/).filter(Boolean).map(h=>h.replace(/[h:]/i,'').padStart(4,'0')).join(',')].join(';')).join('\n');
-    tableau();dire(L.length+' lignes d’horaires lues. Vérifiez et corrigez les heures dans le tableau.');
+    tableau();dire(L.length+' lignes d’horaires lues. Pour changer une heure, modifiez le fichier Excel et déposez-le à nouveau.');
   }catch(e){dire('Fichier illisible. Utilisez le modèle Excel.')}
 }
+const courses=()=>{$('cl').hidden=$('nc').checked};
+$('nc').addEventListener('change',courses);courses();
 $('mod').onclick=()=>{
   if(!epreuves.length){$('m2').textContent='Déposez d’abord le fichier txt des engagés.';return}
   const ws=XLSX.utils.aoa_to_sheet([['Catégorie','Sexe','Code','Épreuve','Heures (une par groupe : 13h30, 15h30)'],...epreuves.map(e=>[e.categorie,e.sexe,e.code,court(e.nom),''])]);
