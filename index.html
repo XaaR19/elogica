@@ -20,6 +20,7 @@ h1{background:#0b3d91;color:#fff;border-bottom:6px solid #c8102e;border-radius:1
 table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}button{background:#0b3d91;color:#fff;border:0;border-radius:8px}button:disabled{opacity:.45}#go,#reval{background:#c8102e}
 .tw{overflow-x:auto}td input{width:100%;min-width:7em;box-sizing:border-box;font:inherit}.carte{background:var(--zone);border-left:5px solid var(--acc);padding:8px 12px;margin:10px 0}
 </style>
+<style>summary{cursor:pointer;list-style:none;font-weight:bold;margin:.6em 0}summary::-webkit-details-marker{display:none}summary::before{content:'➕ '}details[open]>summary::before{content:'➖ '}#dh:has(#th:empty){display:none}</style>
 </head>
 <body>
 <main>
@@ -34,12 +35,12 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <p id="m2" role="status">Aucun fichier d’horaires.</p>
 <p id="ver" role="status"></p>
 <img id="img" alt="Aperçu des horaires" hidden style="max-width:100%">
-<div id="th" class="tw"></div>
+<details id="dh"><summary>Voir les horaires</summary><div id="th" class="tw"></div></details>
 <textarea id="cfg" hidden></textarea>
 <h2>Générer le nouveau fichier</h2>
 <p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o">oui, ouvert</option><option value="n">non, par groupes</option></select></p>
 <p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
-<p><label class="s"><input type="checkbox" class="s" id="nc" style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
+<p><label class="s"><input type="checkbox" class="s" id="nc" checked style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici après le dépôt du txt des engagés.</p></div>
 <p><button id="go">Générer le fichier</button> <button id="dl" disabled>Télécharger le nouveau txt</button> <button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
 <pre id="log" role="status"></pre>
@@ -83,7 +84,7 @@ async function lire(file){
   for(const l of d)if(l[15]){const v=[l[15]+' : '+court(l[16]),cat(l),sx(l)],k=v.join('|');if(!E2.has(k))E2.set(k,[...v,0]);E2.get(k)[3]++}
   ligne(['Code et épreuve','Catégorie','Sexe','Engagés'],'th');
   [...E2.keys()].sort().forEach(k=>ligne(E2.get(k),'td'));
-  $('r').append(t);
+  const dt=el('details',null,$('r'));el('summary','Récapitulatif des épreuves',dt);dt.append(t);
   const bloc=(titre,liste,txt)=>{if(!liste.length)return;el('strong',titre+' : '+liste.length,el('p',null,$('r')));el('p',liste.map(txt).join(' · '),$('r'))};
   const nom=a=>a.l[2]+' '+a.l[3]+(a.l[8]?' ('+a.l[8]+')':'');
   bloc('Athlètes non licenciés',A.filter(a=>!/^\d+$/.test(a.l[1].trim())),nom);
@@ -233,7 +234,7 @@ $('go').onclick=async()=>{
   alea=$('sans').value==='alea';sansCourses=$('nc').checked;
   res=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
   publier();
-  $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.'].join('\n');
+  $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.',new Set(res.rows.map(cle)).size+' athlètes au total.'].join('\n');
   cartes();
 };
 $('pe').onclick=()=>{
