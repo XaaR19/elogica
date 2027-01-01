@@ -34,6 +34,7 @@ textarea{width:100%;box-sizing:border-box}label.s{display:inline;border:0;paddin
 <textarea id="cfg" rows="13" placeholder="Glissez un fichier d’horaires : le résumé apparaît ici."></textarea>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici, une fois le fichier txt des engagés déposé dans la première zone.</p></div>
 <p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o">oui, ouvert</option><option value="n">non, par groupes</option></select></p>
+<p><label class="s"><input type="checkbox" class="s" id="nc" style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
 <p><button id="go">Générer le fichier</button> <button id="dl" hidden>Télécharger le nouveau txt</button> <button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
 <pre id="log" role="status"></pre>
@@ -96,7 +97,7 @@ $('h').onchange=e=>horaires(e.target.files[0]);
 for(const ev of['dragover','dragleave','drop'])$('z2').addEventListener(ev,e=>{e.preventDefault();$('z2').classList.toggle('on',ev==='dragover');if(ev==='drop')horaires(e.dataTransfer.files[0])});
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>e.preventDefault());
 const course=f=>!/hauteur|perche|saut|longueur|poids|disque|javelot|marteau/i.test(f[16]);
-let alea=false;
+let alea=false,sansCourses=false;
 function generer(txt,cfg,perfs,lanes,ouvert){
   const parts=txt.split(/(\r?\n)/),L=parts.filter((_,k)=>k%2==0).map(l=>l.split('\t'));
   const rows=L.slice(3).filter(f=>f.length>66&&f[15]),log=[],C={},P={};
@@ -106,8 +107,10 @@ function generer(txt,cfg,perfs,lanes,ouvert){
   for(const f of rows){const k=C[[f[4].slice(0,2),'X',f[15]]]?[f[4].slice(0,2),'X',f[15]]:[f[4].slice(0,2),f[6].slice(-1),f[15]];
     if(C[k])(G[k]=G[k]||[]).push(f);else log.push('Non modifié (pas d’horaire) : '+f[2]+' '+f[3]+', épreuve '+f[15])}
   const set=(f,h,g,o)=>{f[23]=h;f[24]='1';f[53]='7';f[55]=String(g);f[66]=String(o)};
+  const prevu=new Map(),T=f=>f[23]||prevu.get(f),pendant=new Set();
   for(const k in G){
     const v=G[k],code=k.split(',')[2],run=course(v[0]),H=C[k],max=lanes[code]||8;
+    if(run&&sansCourses){G[k].forEach(f=>prevu.set(f,H[0]));continue}
     const n=run?Math.ceil(v.length/max):H.length;
     const val=f=>run?(f[34]?+f[34]:1e12):(P[f[1]+';'+code]??(f[34]?+f[34]:-1));
     const sans=v.filter(f=>run?!f[34]:val(f)<0).length;
@@ -130,14 +133,17 @@ function generer(txt,cfg,perfs,lanes,ouvert){
       if(g<0){log.push('À décider : '+f[2]+' '+f[3]+', '+f[16]+' à '+f[23]+', aucun autre groupe.');return}
       set(f,H[g],g+1,99);log.push(f[2]+' '+f[3]+' : '+f[16]+' au groupe '+(g+1)+' ('+why+').');
     };
-    const vert=a.filter(f=>['511','512'].includes(f[15])).map(f=>f[23]);
-    for(const f of a.filter(f=>/triple|longueur/i.test(f[16])))move(f,vert,'saut à barre prioritaire');
+    const courses=a.filter(course).map(T).filter(Boolean),vert=a.filter(f=>['511','512'].includes(f[15])).map(f=>f[23]);
+    for(const f of a.filter(f=>/triple|longueur/i.test(f[16])))move(f,vert.concat(courses),'saut à barre ou course prioritaire');
     const poids=f=>/poids/i.test(f[16]);
-    if(!ouvert)for(const f of a.filter(poids))move(f,a.filter(x=>!poids(x)&&!course(x)).map(x=>x[23]),'poids en dernière priorité');
-    const h={};for(const f of a)if(f[23]&&!(ouvert&&poids(f))){if(h[f[23]])log.push('À décider : '+f[2]+' '+f[3]+', à '+f[23].slice(0,2)+'h'+f[23].slice(2)+' : '+h[f[23]]+' et '+f[16]);h[f[23]]=f[16]}
+    if(!ouvert)for(const f of a.filter(poids))move(f,a.filter(x=>!poids(x)&&!course(x)).map(x=>x[23]).concat(courses),'poids en dernière priorité');
+    const min=t=>60*t.slice(0,2)+ +t.slice(2);
+    for(const r of courses)for(const f of a)if(!course(f)&&f[23]&&min(r)>=min(f[23])&&min(r)-min(f[23])<60)pendant.add(f[2]+' '+f[3]);
+    const h={};for(const f of a)if(T(f)&&!(ouvert&&poids(f))){if(h[T(f)])log.push('À décider : '+f[2]+' '+f[3]+', à '+T(f).slice(0,2)+'h'+T(f).slice(2)+' : '+h[T(f)]+' et '+f[16]);h[T(f)]=f[16]}
   }
   for(const k in G)if(['511','512','514','653','654'].includes(k.split(',')[2])){const c={};[...G[k]].sort((a,b)=>a[55]-b[55]||a[66]-b[66]).forEach(f=>f[66]=String(c[f[55]]=(c[f[55]]||0)+1))}
-  return{texte:parts.map((x,k)=>k%2?x:L[k/2].join('\t')).join(''),log,n:rows.length,rows};
+  if(pendant.size)log.push('À surveiller, course dans l’heure suivant le début d’un concours ('+pendant.size+') : '+[...pendant].join(', '));
+  return{prevu,texte:parts.map((x,k)=>k%2?x:L[k/2].join('\t')).join(''),log,n:rows.length,rows};
 }
 let src,sortie;
 $('go').onclick=async()=>{
@@ -145,9 +151,9 @@ $('go').onclick=async()=>{
   const b=new Uint8Array(await src.arrayBuffer());let t='';for(const x of b)t+=String.fromCharCode(x);
   if(!$('poids').value){$('log').textContent='Indiquez d’abord si le poids est en concours ouvert.';return}
   const lanes={};for(const i of $('cl').querySelectorAll('input'))lanes[i.dataset.code]=+i.value||8;
-  alea=$('sans').value==='alea';
+  alea=$('sans').value==='alea';sansCourses=$('nc').checked;
   const r=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
-  inscrits=r.rows.filter(f=>f[23]);$('hor').hidden=false;
+  inscrits=r.rows.map(f=>{const g=[...f];g[23]=f[23]||r.prevu.get(f)||'';return g}).filter(g=>g[23]);$('hor').hidden=false;
   sortie=Uint8Array.from(r.texte,c=>c.charCodeAt(0)&255);
   $('log').textContent=r.n+' inscriptions traitées.\n'+r.log.join('\n');$('dl').hidden=false;
 };
@@ -157,7 +163,7 @@ $('hor').onclick=async()=>{
     const tri=cles=>[...inscrits].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
   const wb=XLSX.utils.book_new();
   for(const[nom,cles]of[['Par club',[8,23,2,3]],['Par athlète',[2,3,1,23]]]){
-    const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri(cles).map(f=>[f[8],f[2],f[3],f[1],f[23].slice(0,2)+'h'+f[23].slice(2),f[16],+f[55],+f[66]])]);
+    const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri(cles).map(f=>[f[8],f[2],f[3],f[1],f[23].slice(0,2)+'h'+f[23].slice(2),f[16],f[55]||'',f[66]||''])]);
     ws['!cols']=[34,18,14,10,7,30,14,15].map(wch=>({wch}));
     XLSX.utils.book_append_sheet(wb,ws,nom);
   }
