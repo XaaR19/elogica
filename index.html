@@ -22,6 +22,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 </style>
 <style>summary{cursor:pointer;list-style:none;font-weight:bold;margin:.6em 0}summary::-webkit-details-marker{display:none}summary::before{content:'➕ '}details[open]>summary::before{content:'➖ '}#dh:has(#th:empty){display:none}</style>
 <style>summary{width:fit-content}button{font-size:.8rem!important;padding:.25em .6em!important}.carte{margin:0 0 1.2em!important;padding:0!important;border:0!important}.carte p{margin:0!important}</style>
+<style>button:disabled{opacity:.4;cursor:default}</style>
 </head>
 <body>
 <main>
@@ -29,6 +30,9 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <h2>Liste des engagements</h2>
 <label id="z">Glissez votre fichier txt ici, ou cliquez pour le choisir<input type="file" id="f" accept=".txt"></label>
 <p id="m" role="status">Le fichier est lu dans votre navigateur et n’est pas envoyé.</p>
+<p id="act" hidden><button id="conf">Voir les conflits actuels</button> <button id="horA">Télécharger horaires par club et par athlète</button></p>
+<p id="ma" role="status"></p>
+<dialog id="pop" style="max-width:90vw;max-height:80vh;overflow:auto;background:var(--zone);color:inherit"><p><strong>Conflits actuels</strong> <button id="fermer" aria-label="Fermer">✕</button></p><div id="lc"></div></dialog>
 <div id="r"></div>
 <h2>Horaires</h2>
 <p><button id="mod">Télécharger le modèle d’horaires à remplir</button></p>
@@ -44,10 +48,11 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <p><label class="s"><input type="checkbox" class="s" id="nc" checked style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici après le dépôt du txt des engagés.</p></div>
 <p><button id="go">Générer le fichier</button> <button id="dl" disabled>Télécharger le nouveau txt</button></p>
+<p id="al" role="status" style="color:gray"></p>
 <pre id="log" role="status"></pre>
 <div id="dec"></div>
 <p><button id="pe" hidden>Générer un fichier par épreuve</button> <span id="pes" hidden><select id="sel" aria-label="Épreuve"></select> <button id="dle">Télécharger ce txt</button></span></p>
-<p><button id="hor" hidden>Horaires par club et par athlète (Excel)</button> <select id="ch" hidden style="width:auto" aria-label="Fichier utilisé"><option value="nouveau">Nouveau fichier txt</option><option value="ancien">Ancien fichier txt</option></select></p>
+<p><button id="hor" hidden>Horaires par club et par athlète (Excel)</button> </p>
 <p id="mh" role="status"></p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -57,16 +62,16 @@ const court=s=>String(s||'').replace(/\s*-\s*Salle\b/gi,'');
 const cle=f=>f[1]||[f[2],f[3],f[4]].join();
 const hm=h=>h.slice(0,2)+'h'+h.slice(2);
 function el(tag,txt,parent){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(parent)parent.append(e);return e}
-function raz(){$('dl').disabled=true;for(const i of['hor','ch','pe','pes'])$(i).hidden=true;$('mh').textContent='';$('log').textContent='';$('dec').textContent=''}
+function raz(){$('dl').disabled=true;for(const i of['hor','pe','pes'])$(i).hidden=true;$('mh').textContent='';$('log').textContent='';$('dec').textContent=''}
 async function lire(file){
   if(!file)return;
-  src=file;raz();
+  src=file;raz();txtOk=false;epreuves=[];actuels=[];$('act').hidden=true;$('ma').textContent='';
   $('r').textContent='';
   const lignes=new TextDecoder('windows-1252').decode(await file.arrayBuffer()).split(/\r?\n/).map(l=>l.split('\t'));
   const i=n=>(lignes[1]||[]).indexOf(n);
   // Colonnes repérées sur l’export fourni : 1 licence, 6 sexe, 15 code épreuve
   const d=lignes.slice(3).filter(l=>l.length>16&&(l[1]||l[2]));
-  if(!d.length){$('m').textContent='Aucun engagé trouvé. Choisissez l’export txt des engagements (colonnes séparées par des tabulations).';return}
+  if(!d.length){$('m').textContent='Aucun engagé trouvé. Choisissez l’export txt des engagements (colonnes séparées par des tabulations).';verif();return}
   const n={},sp={};
   for(const l of d)if(l[15]){const k=l[15]+' : '+l[16]+'|'+l[6];n[k]=(n[k]||0)+1;sp[k]=(sp[k]||0)+(l[34]?0:1)}
   $('m').textContent=file.name+' : '+new Set(d.map(cle)).size+' athlètes.';
@@ -103,12 +108,14 @@ async function lire(file){
     i.value=fond?Math.ceil(nb/Math.ceil(nb/16)):8;
     el('strong',court(nom),p);p.append(' ('+nb+' engagés). '+(fond?'Nombre proposé par course, modifiable : ':'Nombre de couloirs ? '),i);$('cl').append(p);
   }
+  txtOk=true;$('act').hidden=false;
+  actuels=d.filter(l=>l[15]).map(l=>{const f=[...l],m=String(f[23]||'').trim().match(/^(\d{1,2})[h:]?(\d{2})$/);f[23]=m?m[1].padStart(2,'0')+m[2]:'';f[16]=court(f[16]);return f}).filter(f=>f[23]);
   verif();
 }
 $('f').onchange=e=>lire(e.target.files[0]);
 for(const ev of['dragover','dragleave','drop'])$('z').addEventListener(ev,e=>{e.preventDefault();$('z').classList.toggle('on',ev==='dragover');if(ev==='drop')lire(e.dataTransfer.files[0])});
 const NOMS={301:'50 m haies F',302:'50 m haies G',511:'Hauteur',512:'Perche',514:'Triple saut',653:'Poids F',654:'Poids G',953:'Marche'};
-let epreuves=[];
+let epreuves=[],actuels=[],txtOk=false;
 const norme=v=>String(v||'').split(/[,\/ ]+/).filter(Boolean).map(h=>h.replace(/[h:]/i,'').padStart(4,'0')).join(',');
 function tableau(){
   const t=el('table',null,$('th')),tete=t.insertRow();
@@ -122,15 +129,22 @@ function tableau(){
 }
 function verif(){
   const p=$('ver');p.textContent='';
-  if(!epreuves.length||!$('cfg').value)return;
-  const H=new Set($('cfg').value.split('\n').map(l=>l.split(';')).filter(l=>l[3]).map(l=>[l[0],l[1],l[2].split(' ')[0]].join()));
-  const manque=epreuves.filter(e=>!H.has([e.categorie,e.sexe,e.code].join())&&!H.has([e.categorie,'X',e.code].join()));
-  p.textContent=manque.length?'⚠️ Épreuves sans horaire : '+manque.map(e=>court(e.nom)+' '+e.categorie+' '+e.sexe).join(', '):'✅ Toutes les épreuves ont un horaire.';
+  const pb=[];
+  if(!txtOk)pb.push('Le fichier des engagements n’est pas renseigné.');
+  if(!$('cfg').value)pb.push('Le fichier des horaires n’est pas renseigné.');
+  else if(txtOk){
+    const H=new Set($('cfg').value.split('\n').map(l=>l.split(';')).filter(l=>l[3]).map(l=>[l[0],l[1],l[2].split(' ')[0]].join()));
+    const manque=epreuves.filter(e=>!H.has([e.categorie,e.sexe,e.code].join())&&!H.has([e.categorie,'X',e.code].join()));
+    const liste=manque.map(e=>court(e.nom)+' '+e.categorie+' '+e.sexe).join(', ');
+    p.textContent=manque.length?'⚠️ Épreuves sans horaire : '+liste:'✅ Toutes les épreuves ont un horaire.';
+    if(manque.length)pb.push('Les horaires ne correspondent pas aux engagés. Épreuves sans horaire : '+liste);
+  }
+  $('go').disabled=pb.length>0;$('al').textContent=pb.join(' ');
 }
 async function horaires(file){
   if(!file)return;
   const dire=x=>$('m2').textContent=x;
-  $('cfg').value='';$('th').textContent='';$('ver').textContent='';raz();
+  $('cfg').value='';$('th').textContent='';raz();verif();
   try{
     const wb=XLSX.read(await file.arrayBuffer(),{raw:true});
     const L=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false}).slice(1).filter(l=>l[2]);
@@ -207,7 +221,7 @@ const utf=t=>new TextDecoder('windows-1252').decode(octets(t));
 function publier(){
   sortie=octets(res.ecrire());
   inscrits=res.rows.map(f=>{const g=[...f];g[23]=f[23]||res.prevu.get(f)||'';g[16]=court(g[16]);return g}).filter(g=>g[23]);
-  $('dl').disabled=false;$('hor').hidden=false;$('ch').hidden=false;$('pe').hidden=false;$('pes').hidden=true;
+  $('dl').disabled=false;$('hor').hidden=false;$('pe').hidden=false;$('pes').hidden=true;
 }
 function cartes(){
   const z=$('dec');z.textContent='';if(!res.dec.size)return;
@@ -234,7 +248,6 @@ $('go').onclick=async()=>{
   const lanes={};for(const i of $('cl').querySelectorAll('input'))lanes[i.dataset.code]=+i.value||8;
   alea=$('sans').value==='alea';sansCourses=$('nc').checked;
   res=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
-  initiaux=t.split(/\r?\n/).map(l=>l.split('\t')).slice(3).filter(f=>f.length>66&&f[15]&&f[23]).map(f=>{f[16]=court(f[16]);return f});
   publier();
   $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.',new Set(res.rows.map(cle)).size+' athlètes au total.'].join('\n');
   cartes();
@@ -249,22 +262,39 @@ $('dle').onclick=()=>{
   d.save({filename:$('sel').selectedOptions[0].text.replace(/[^\p{L}\d]+/gu,'_')+'.txt',data:new Blob([octets(l)])});
 };
 const d={save:({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove()}};
-let inscrits=[],initiaux=[];
-$('hor').onclick=async()=>{
-    const source=$('ch').value==='ancien'?initiaux:inscrits;$('mh').textContent='';
-  if(!source.length){$('mh').textContent='L’ancien fichier txt ne contient aucun horaire.';return}
-  const tri=cles=>[...source].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
-  const wb=XLSX.utils.book_new();
-  for(const[nom,cles]of[['Par club',[8,23,2,3]],['Par athlète',[2,3,1,23]]]){
-    const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri(cles).map(f=>[f[8],f[2],f[3],f[1],f[23].slice(0,2)+'h'+f[23].slice(2),f[16],f[55]||'',f[66]||''])]);
-    ws['!cols']=[34,18,14,10,7,30,14,15].map(wch=>({wch}));
-    XLSX.utils.book_append_sheet(wb,ws,nom);
+let inscrits=[];
+async function classeur(source,nom,msg){
+  $(msg).textContent='';
+  if(!source.length){$(msg).textContent='Le fichier txt ne contient aucun horaire.';return}
+  const tri=[...source].sort((a,b)=>[8,2,3,1,23].reduce((r,k)=>r||String(a[k]||'').localeCompare(String(b[k]||''),'fr',{numeric:true}),0));
+  const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri.map(f=>[f[8],f[2],f[3],f[1],hm(f[23]),f[16],f[55]||'',f[66]||''])]);
+  ws['!cols']=[34,18,14,10,7,30,14,15].map(wch=>({wch}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Horaires');
+  try{await d.save({filename:nom,data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])})}catch(e){$(msg).textContent='Téléchargement annulé ou refusé.'}
+}
+$('hor').onclick=()=>classeur(inscrits,'horaires_par_club_et_athlete.xlsx','mh');
+$('horA').onclick=()=>classeur(actuels,'horaires_actuels_par_club_et_athlete.xlsx','ma');
+$('conf').onclick=()=>{
+  const z=$('lc');z.textContent='';
+  const A=new Map();
+  for(const f of actuels){if($('poids').value==='o'&&/poids/i.test(f[16]))continue;const k=cle(f);if(!A.has(k))A.set(k,[]);A.get(k).push(f)}
+  let n=0;
+  for(const a of [...A.values()].sort((x,y)=>x[0][2].localeCompare(y[0][2],'fr'))){
+    const c=a.filter(f=>a.some(g=>g!==f&&g[23]===f[23])).sort((x,y)=>x[23].localeCompare(y[23]));
+    if(!c.length)continue;n++;
+    const bl=el('div',null,z);bl.className='carte';
+    el('strong',a[0][2]+' '+a[0][3]+(a[0][8]?' ('+a[0][8]+')':''),bl);
+    const ligne=el('p',null,bl);
+    c.forEach((f,i)=>{if(i)ligne.append(' · ');ligne.append(f[16]+' (');el('b',hm(f[23]),ligne);ligne.append(')')});
   }
-  try{await d.save({filename:'horaires_par_club_et_athlete.xlsx',data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])})}catch(e){$('log').textContent='Téléchargement annulé ou refusé.'}
+  if(!n)el('p',actuels.length?'Aucun conflit.':'Le fichier txt ne contient aucun horaire.',z);
+  $('pop').showModal();
 };
+$('fermer').onclick=()=>$('pop').close();
 $('dl').onclick=async()=>{
     try{await d.save({filename:src.name,data:new Blob([sortie])})}catch(e){$('log').textContent='Téléchargement annulé ou refusé.'}
 };
+verif();
 </script>
 </body>
 </html>
