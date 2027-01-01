@@ -21,6 +21,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 .tw{overflow-x:auto}td input{width:100%;min-width:7em;box-sizing:border-box;font:inherit}.carte{background:var(--zone);border-left:5px solid var(--acc);padding:8px 12px;margin:10px 0}
 </style>
 <style>summary{cursor:pointer;list-style:none;font-weight:bold;margin:.6em 0}summary::-webkit-details-marker{display:none}summary::before{content:'➕ '}details[open]>summary::before{content:'➖ '}#dh:has(#th:empty){display:none}</style>
+<style>summary{width:fit-content}button{font-size:.8rem!important;padding:.25em .6em!important}.carte{margin:0 0 1.2em!important;padding:0!important;border:0!important}.carte p{margin:0!important}</style>
 </head>
 <body>
 <main>
@@ -42,10 +43,13 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
 <p><label class="s"><input type="checkbox" class="s" id="nc" checked style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici après le dépôt du txt des engagés.</p></div>
-<p><button id="go">Générer le fichier</button> <button id="dl" disabled>Télécharger le nouveau txt</button> <button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
+<p><button id="go">Générer le fichier</button> <button id="dl" disabled>Télécharger le nouveau txt</button></p>
 <pre id="log" role="status"></pre>
 <div id="dec"></div>
 <p><button id="pe" hidden>Générer un fichier par épreuve</button> <span id="pes" hidden><select id="sel" aria-label="Épreuve"></select> <button id="dle">Télécharger ce txt</button></span></p>
+<p id="ch" hidden>Fichier utilisé : <label><input type="radio" name="fx" checked style="width:auto"> nouveau fichier</label> <label><input type="radio" name="fx" id="fi" style="width:auto"> fichier initial</label></p>
+<p><button id="hor" hidden>Horaires par club et par athlète (Excel)</button></p>
+<p id="mh" role="status"></p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -54,7 +58,7 @@ const court=s=>String(s||'').replace(/\s*-\s*Salle\b/gi,'');
 const cle=f=>f[1]||[f[2],f[3],f[4]].join();
 const hm=h=>h.slice(0,2)+'h'+h.slice(2);
 function el(tag,txt,parent){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(parent)parent.append(e);return e}
-function raz(){$('dl').disabled=true;for(const i of['hor','pe','pes'])$(i).hidden=true;$('log').textContent='';$('dec').textContent=''}
+function raz(){$('dl').disabled=true;for(const i of['hor','ch','pe','pes'])$(i).hidden=true;$('mh').textContent='';$('log').textContent='';$('dec').textContent=''}
 async function lire(file){
   if(!file)return;
   src=file;raz();
@@ -204,7 +208,7 @@ const utf=t=>new TextDecoder('windows-1252').decode(octets(t));
 function publier(){
   sortie=octets(res.ecrire());
   inscrits=res.rows.map(f=>{const g=[...f];g[23]=f[23]||res.prevu.get(f)||'';g[16]=court(g[16]);return g}).filter(g=>g[23]);
-  $('dl').disabled=false;$('hor').hidden=false;$('pe').hidden=false;$('pes').hidden=true;
+  $('dl').disabled=false;$('hor').hidden=false;$('ch').hidden=false;$('pe').hidden=false;$('pes').hidden=true;
 }
 function cartes(){
   const z=$('dec');z.textContent='';if(!res.dec.size)return;
@@ -216,12 +220,12 @@ function cartes(){
     a.filter(f=>f[23]||res.prevu.get(f)).forEach((f,n)=>{
       const h=f[23]||res.prevu.get(f);
       if(n)ligne.append(' · ');
-      ligne.append(utf(court(f[16]))+' ');
+      ligne.append(utf(court(f[16]))+' (');
       const H=res.C[[f[4].slice(0,2),f[6].slice(-1),f[15]]]||res.C[[f[4].slice(0,2),'X',f[15]]]||[];
-      if(course(f)||H.length<2){ligne.append(hm(h));return}
+      if(course(f)||H.length<2){ligne.append(hm(h)+')');return}
       const s=el('select',null,ligne);s.style.width='auto';
       for(const x of H)el('option',hm(x),s).value=x;
-      s.value=h;
+      s.value=h;ligne.append(')');
       s.onchange=()=>{res.fixer(f,s.value);res.ranger();publier()};
     });
   }
@@ -233,6 +237,7 @@ $('go').onclick=async()=>{
   const lanes={};for(const i of $('cl').querySelectorAll('input'))lanes[i.dataset.code]=+i.value||8;
   alea=$('sans').value==='alea';sansCourses=$('nc').checked;
   res=generer(t,$('cfg').value,'',lanes,$('poids').value==='o');
+  initiaux=t.split(/\r?\n/).map(l=>l.split('\t')).slice(3).filter(f=>f.length>66&&f[15]&&f[23]).map(f=>{f[16]=court(f[16]);return f});
   publier();
   $('log').textContent=['Vos choix : poids '+($('poids').value==='o'?'en concours ouvert':'par groupes')+', sans performance par '+(alea?'tirage aléatoire':'ordre alphabétique')+', séries des courses '+(sansCourses?'non générées':'générées')+'.',res.n+' inscriptions traitées.',new Set(res.rows.map(cle)).size+' athlètes au total.'].join('\n');
   cartes();
@@ -247,9 +252,11 @@ $('dle').onclick=()=>{
   d.save({filename:$('sel').selectedOptions[0].text.replace(/[^\p{L}\d]+/gu,'_')+'.txt',data:new Blob([octets(l)])});
 };
 const d={save:({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove()}};
-let inscrits=[];
+let inscrits=[],initiaux=[];
 $('hor').onclick=async()=>{
-    const tri=cles=>[...inscrits].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
+    const source=$('fi').checked?initiaux:inscrits;$('mh').textContent='';
+  if(!source.length){$('mh').textContent='Le fichier initial ne contient aucun horaire.';return}
+  const tri=cles=>[...source].sort((a,b)=>cles.reduce((r,k)=>r||String(a[k]).localeCompare(String(b[k]),'fr',{numeric:true}),0));
   const wb=XLSX.utils.book_new();
   for(const[nom,cles]of[['Par club',[8,23,2,3]],['Par athlète',[2,3,1,23]]]){
     const ws=XLSX.utils.aoa_to_sheet([['Club','Nom','Prénom','Licence','Heure','Épreuve','Série ou groupe','Couloir ou ordre'],...tri(cles).map(f=>[f[8],f[2],f[3],f[1],f[23].slice(0,2)+'h'+f[23].slice(2),f[16],f[55]||'',f[66]||''])]);
