@@ -23,14 +23,14 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <style>summary{cursor:pointer;list-style:none;font-weight:bold;margin:.6em 0}summary::-webkit-details-marker{display:none}summary::before{content:'➕ '}details[open]>summary::before{content:'➖ '}#dh:has(#th:empty){display:none}</style>
 <style>summary{width:fit-content}button{font-size:.8rem!important;padding:.25em .6em!important}.carte{margin:0 0 1.2em!important;padding:0!important;border:0!important}.carte p{margin:0!important}</style>
 <style>button:disabled{opacity:.4;cursor:default}</style>
-<style>input.int{appearance:none;width:2.6em!important;height:1.4em;border-radius:1em;background:#999;position:relative;vertical-align:middle;cursor:pointer;padding:0}input.int::before{content:'';position:absolute;top:.15em;left:.15em;width:1.1em;height:1.1em;border-radius:50%;background:#fff;transition:left .15s}input.int:checked{background:#2a7de1}input.int:checked::before{left:1.35em}</style>
+<style>input.int{appearance:none;width:2.6em!important;height:1.4em;border-radius:1em;background:#888;opacity:1;border:2px solid var(--fg);box-sizing:content-box;position:relative;vertical-align:middle;cursor:pointer;padding:0}input.int::before{content:'';position:absolute;top:.15em;left:.15em;width:1.1em;height:1.1em;border-radius:50%;background:#fff;transition:left .15s}input.int:checked{background:#2a7de1}input.int:checked::before{left:1.35em}</style>
 </head>
 <body>
 <main>
 <h1>Création d’une compétition U14-U16</h1>
 <h2>Liste des engagements</h2>
 <label id="z">Glissez votre fichier txt ici, ou cliquez pour le choisir<input type="file" id="f" accept=".txt"></label>
-<p id="m" role="status">Le fichier est lu dans votre navigateur et n’est pas envoyé.</p>
+<p id="m" role="status"></p>
 <p id="act" hidden><button id="conf">Voir les conflits actuels</button> <button id="horA">Télécharger horaires par club et par athlète</button></p>
 <p id="ma" role="status"></p>
 <dialog id="pop" style="max-width:90vw;max-height:80vh;overflow:auto;background:var(--zone);color:inherit"><p><strong>Conflits actuels</strong> <button id="fermer" aria-label="Fermer">✕</button></p><p id="src"></p><div id="lc"></div></dialog>
