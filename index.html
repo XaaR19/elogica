@@ -32,7 +32,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <p id="m" role="status">Le fichier est lu dans votre navigateur et n’est pas envoyé.</p>
 <p id="act" hidden><button id="conf">Voir les conflits actuels</button> <button id="horA">Télécharger horaires par club et par athlète</button></p>
 <p id="ma" role="status"></p>
-<dialog id="pop" style="max-width:90vw;max-height:80vh;overflow:auto;background:var(--zone);color:inherit"><p><strong>Conflits actuels</strong> <button id="fermer" aria-label="Fermer">✕</button></p><div id="lc"></div></dialog>
+<dialog id="pop" style="max-width:90vw;max-height:80vh;overflow:auto;background:var(--zone);color:inherit"><p><strong>Conflits actuels</strong> <button id="fermer" aria-label="Fermer">✕</button></p><p id="src"></p><div id="lc"></div></dialog>
 <div id="r"></div>
 <h2>Horaires</h2>
 <p><button id="mod">Télécharger le modèle d’horaires à remplir</button></p>
@@ -43,7 +43,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <details id="dh"><summary>Voir les horaires</summary><div id="th" class="tw"></div></details>
 <textarea id="cfg" hidden></textarea>
 <h2>Générer le nouveau fichier</h2>
-<p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o">oui, ouvert</option><option value="n">non, par groupes</option></select></p>
+<p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o" selected>oui, ouvert</option><option value="n">non, par groupes</option></select></p>
 <p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
 <p><label class="s"><input type="checkbox" class="s" id="nc" checked style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici après le dépôt du txt des engagés.</p></div>
@@ -62,7 +62,7 @@ const court=s=>String(s||'').replace(/\s*-\s*Salle\b/gi,'');
 const cle=f=>f[1]||[f[2],f[3],f[4]].join();
 const hm=h=>h.slice(0,2)+'h'+h.slice(2);
 function el(tag,txt,parent){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(parent)parent.append(e);return e}
-function raz(){$('dl').disabled=true;for(const i of['hor','pe','pes'])$(i).hidden=true;$('mh').textContent='';$('log').textContent='';$('dec').textContent=''}
+function raz(){genere=false;$('dl').disabled=true;for(const i of['hor','pe','pes'])$(i).hidden=true;$('mh').textContent='';$('log').textContent='';$('dec').textContent=''}
 async function lire(file){
   if(!file)return;
   src=file;raz();txtOk=false;epreuves=[];actuels=[];$('act').hidden=true;$('ma').textContent='';
@@ -222,6 +222,7 @@ function publier(){
   sortie=octets(res.ecrire());
   inscrits=res.rows.map(f=>{const g=[...f];g[23]=f[23]||res.prevu.get(f)||'';g[16]=court(g[16]);return g}).filter(g=>g[23]);
   $('dl').disabled=false;$('hor').hidden=false;$('pe').hidden=false;$('pes').hidden=true;
+  genere=true;
 }
 function cartes(){
   const z=$('dec');z.textContent='';if(!res.dec.size)return;
@@ -262,7 +263,7 @@ $('dle').onclick=()=>{
   d.save({filename:$('sel').selectedOptions[0].text.replace(/[^\p{L}\d]+/gu,'_')+'.txt',data:new Blob([octets(l)])});
 };
 const d={save:({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove()}};
-let inscrits=[];
+let inscrits=[],genere=false;
 async function classeur(source,nom,msg){
   $(msg).textContent='';
   if(!source.length){$(msg).textContent='Le fichier txt ne contient aucun horaire.';return}
@@ -276,8 +277,10 @@ $('hor').onclick=()=>classeur(inscrits,'horaires_par_club_et_athlete.xlsx','mh')
 $('horA').onclick=()=>classeur(actuels,'horaires_actuels_par_club_et_athlete.xlsx','ma');
 $('conf').onclick=()=>{
   const z=$('lc');z.textContent='';
+  const liste=genere?inscrits.map(f=>{const g=[...f];for(const i of[2,3,8,16])g[i]=utf(g[i]||'');return g}):actuels;
+  $('src').textContent='Fichier analysé : '+(genere?'le nouveau fichier généré.':'le fichier déposé.')+' '+($('poids').value==='o'?'Poids en concours ouvert : il n’est pas compté dans les conflits.':$('poids').value==='n'?'Poids par groupes : il est compté dans les conflits.':'Poids : choix non fait, il est compté dans les conflits.');
   const A=new Map();
-  for(const f of actuels){if($('poids').value==='o'&&/poids/i.test(f[16]))continue;const k=cle(f);if(!A.has(k))A.set(k,[]);A.get(k).push(f)}
+  for(const f of liste){if($('poids').value==='o'&&/poids/i.test(f[16]))continue;const k=cle(f);if(!A.has(k))A.set(k,[]);A.get(k).push(f)}
   let n=0;
   for(const a of [...A.values()].sort((x,y)=>x[0][2].localeCompare(y[0][2],'fr'))){
     const c=a.filter(f=>a.some(g=>g!==f&&g[23]===f[23])).sort((x,y)=>x[23].localeCompare(y[23]));
@@ -287,7 +290,7 @@ $('conf').onclick=()=>{
     const ligne=el('p',null,bl);
     c.forEach((f,i)=>{if(i)ligne.append(' · ');ligne.append(f[16]+' (');el('b',hm(f[23]),ligne);ligne.append(')')});
   }
-  if(!n)el('p',actuels.length?'Aucun conflit.':'Le fichier txt ne contient aucun horaire.',z);
+  if(!n)el('p',liste.length?'Aucun conflit.':'Le fichier txt ne contient aucun horaire.',z);
   $('pop').showModal();
 };
 $('fermer').onclick=()=>$('pop').close();
