@@ -23,6 +23,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <style>summary{cursor:pointer;list-style:none;font-weight:bold;margin:.6em 0}summary::-webkit-details-marker{display:none}summary::before{content:'➕ '}details[open]>summary::before{content:'➖ '}#dh:has(#th:empty){display:none}</style>
 <style>summary{width:fit-content}button{font-size:.8rem!important;padding:.25em .6em!important}.carte{margin:0 0 1.2em!important;padding:0!important;border:0!important}.carte p{margin:0!important}</style>
 <style>button:disabled{opacity:.4;cursor:default}</style>
+<style>input.int{appearance:none;width:2.6em!important;height:1.4em;border-radius:1em;background:#999;position:relative;vertical-align:middle;cursor:pointer;padding:0}input.int::before{content:'';position:absolute;top:.15em;left:.15em;width:1.1em;height:1.1em;border-radius:50%;background:#fff;transition:left .15s}input.int:checked{background:#2a7de1}input.int:checked::before{left:1.35em}</style>
 </head>
 <body>
 <main>
@@ -43,7 +44,7 @@ table{background:var(--zone);margin:8px 0}th{background:#0b3d91;color:#fff}butto
 <details id="dh"><summary>Voir les horaires</summary><div id="th" class="tw"></div></details>
 <textarea id="cfg" hidden></textarea>
 <h2>Générer le nouveau fichier</h2>
-<p>Le poids est-il en concours ouvert ? <select id="poids"><option value="">à choisir</option><option value="o" selected>oui, ouvert</option><option value="n">non, par groupes</option></select></p>
+<p>Poids en concours ouvert <input type="checkbox" role="switch" class="int" id="int" checked aria-label="Poids en concours ouvert"> <span id="it">Oui</span><select id="poids" hidden><option value="">à choisir</option><option value="o" selected>oui, ouvert</option><option value="n">non, par groupes</option></select></p>
 <p>Sans performance, classer par <select id="sans"><option value="alpha">ordre alphabétique</option><option value="alea">tirage aléatoire</option></select></p>
 <p><label class="s"><input type="checkbox" class="s" id="nc" checked style="width:auto"> Ne pas générer les séries des courses (leurs heures comptent pour les concours)</label></p>
 <div id="cl"><p>Le nombre de couloirs de chaque course s’affichera ici après le dépôt du txt des engagés.</p></div>
@@ -82,12 +83,9 @@ async function lire(file){
   const A=[...ath.values()].sort((a,b)=>a.l[2].localeCompare(b.l[2],'fr')||a.l[3].localeCompare(b.l[3],'fr'));
   const cat=l=>l[4].slice(0,2),sx=l=>l[6].slice(-1);
   const C=[...new Set(A.map(a=>cat(a.l)))].sort(),S=[...new Set(A.map(a=>sx(a.l)))].sort();
-  const ts=el('table',null,$('r'));
-  const rang=(v,tag)=>{const tr=ts.insertRow();for(const x of v)el(tag,x,tr)};
-  const nb=(c,s)=>A.filter(a=>(!c||cat(a.l)===c)&&(!s||sx(a.l)===s)).length;
-  rang(['Catégorie',...S,'Total'],'th');
-  for(const c of C)rang([c,...S.map(s=>nb(c,s)),nb(c)],'td');
-  rang(['Total',...S.map(s=>nb(null,s)),nb()],'th');
+  const nb=(c,s)=>A.filter(a=>cat(a.l)===c&&(!s||sx(a.l)===s)).length;
+  const noms={BE:{F:'Benjamines',M:'Benjamins'},MI:{F:'Minimes filles',M:'Minimes garçons'}};
+  for(const c of C){const detail=S.filter(s=>nb(c,s)).map(s=>nb(c,s)+' '+(noms[c]?.[s]||c+' '+s));el('p','✅ '+nb(c)+' athlètes : '+detail.join(' et ')+'.',$('r'))}
   const E2=new Map();
   for(const l of d)if(l[15]){const v=[l[15]+' : '+court(l[16]),cat(l),sx(l)],k=v.join('|');if(!E2.has(k))E2.set(k,[...v,0]);E2.get(k)[3]++}
   ligne(['Code et épreuve','Catégorie','Sexe','Engagés'],'th');
@@ -165,6 +163,8 @@ for(const ev of['dragover','dragleave','drop'])$('z2').addEventListener(ev,e=>{e
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>e.preventDefault());
 const course=f=>!/hauteur|perche|saut|longueur|poids|disque|javelot|marteau/i.test(f[16]);
 let alea=false,sansCourses=false;
+const mn=t=>60*t.slice(0,2)+ +t.slice(2);
+const choc=(f,x,g,y)=>course(f)||course(g)?x===y:Math.abs(mn(x)-mn(y))<60;
 function generer(txt,cfg,perfs,lanes,ouvert){
   const parts=txt.split(/(\r?\n)/),L=parts.filter((_,k)=>k%2==0).map(l=>l.split('\t'));
   const rows=L.slice(3).filter(f=>f.length>66&&f[15]),log=[],C={},P={},non={},dec=new Map();
@@ -193,19 +193,21 @@ function generer(txt,cfg,perfs,lanes,ouvert){
   }
   const A={};for(const f of rows)(A[cle(f)]=A[cle(f)]||[]).push(f);
   for(const a of Object.values(A)){
-    const move=(f,pris,why)=>{
-      if(!pris.includes(f[23]))return;
-      const k=[f[4].slice(0,2),f[6].slice(-1),f[15]],H=C[k]||[],g=H.findIndex(h=>!pris.includes(h));
+    const move=(f,conc,runs,why)=>{
+      const pris=h=>runs.includes(h)||conc.some(x=>x&&Math.abs(mn(h)-mn(x))<60);
+      if(!f[23]||!pris(f[23]))return;
+      const k=[f[4].slice(0,2),f[6].slice(-1),f[15]],H=C[k]||[],g=H.findIndex(h=>!pris(h));
       if(g<0){decider(f,court(f[16])+' à '+hm(f[23])+' : aucun autre groupe libre.');return}
       set(f,H[g],g+1,99);log.push(f[2]+' '+f[3]+' : '+court(f[16])+' au groupe '+(g+1)+' ('+why+').');
     };
     const courses=a.filter(course).map(T).filter(Boolean),vert=a.filter(f=>['511','512'].includes(f[15])).map(f=>f[23]);
-    for(const f of a.filter(f=>/triple|longueur/i.test(f[16])))move(f,vert.concat(courses),'saut à barre ou course prioritaire');
+    for(const f of a.filter(f=>/triple|longueur/i.test(f[16])))move(f,vert,courses,'saut à barre ou course prioritaire');
     const poids=f=>/poids/i.test(f[16]);
-    if(!ouvert)for(const f of a.filter(poids))move(f,a.filter(x=>!poids(x)&&!course(x)).map(x=>x[23]).concat(courses),'poids en dernière priorité');
+    if(!ouvert)for(const f of a.filter(poids))move(f,a.filter(x=>!poids(x)&&!course(x)).map(x=>x[23]),courses,'poids en dernière priorité');
     const min=t=>60*t.slice(0,2)+ +t.slice(2);
     for(const r of courses)for(const f of a)if(!course(f)&&f[23]&&min(r)>=min(f[23])&&min(r)-min(f[23])<60)pendant.add(f[2]+' '+f[3]);
-    const h={};for(const f of a)if(T(f)&&!(ouvert&&poids(f))){if(h[T(f)])decider(f,'À '+hm(T(f))+' en même temps : '+h[T(f)]+' et '+court(f[16])+'.');h[T(f)]=court(f[16])}
+    const vus=a.filter(f=>T(f)&&!(ouvert&&poids(f)));
+    vus.forEach((f,i)=>{for(const g of vus.slice(0,i))if(choc(f,T(f),g,T(g)))decider(f,court(g[16])+' et '+court(f[16]))});
   }
   const ranger=()=>{for(const k in G)if(['511','512','514','653','654'].includes(k.split(',')[2])){const c={};[...G[k]].sort((a,b)=>a[55]-b[55]||a[66]-b[66]).forEach(f=>f[66]=String(c[f[55]]=(c[f[55]]||0)+1))}};
   ranger();
@@ -283,7 +285,7 @@ $('conf').onclick=()=>{
   for(const f of liste){if($('poids').value==='o'&&/poids/i.test(f[16]))continue;const k=cle(f);if(!A.has(k))A.set(k,[]);A.get(k).push(f)}
   let n=0;
   for(const a of [...A.values()].sort((x,y)=>x[0][2].localeCompare(y[0][2],'fr'))){
-    const c=a.filter(f=>a.some(g=>g!==f&&g[23]===f[23])).sort((x,y)=>x[23].localeCompare(y[23]));
+    const c=a.filter(f=>a.some(g=>g!==f&&choc(f,f[23],g,g[23]))).sort((x,y)=>x[23].localeCompare(y[23]));
     if(!c.length)continue;n++;
     const bl=el('div',null,z);bl.className='carte';
     el('strong',a[0][2]+' '+a[0][3]+(a[0][8]?' ('+a[0][8]+')':''),bl);
@@ -293,6 +295,9 @@ $('conf').onclick=()=>{
   if(!n)el('p',liste.length?'Aucun conflit.':'Le fichier txt ne contient aucun horaire.',z);
   $('pop').showModal();
 };
+const bascule=()=>{$('poids').value=$('int').checked?'o':'n';$('it').textContent=$('int').checked?'Oui':'Non'};
+$('int').onchange=()=>{bascule();raz()};
+bascule();
 $('fermer').onclick=()=>$('pop').close();
 $('dl').onclick=async()=>{
     try{await d.save({filename:src.name,data:new Blob([sortie])})}catch(e){$('log').textContent='Téléchargement annulé ou refusé.'}
